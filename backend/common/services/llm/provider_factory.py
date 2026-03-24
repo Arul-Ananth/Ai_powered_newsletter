@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-
-from crewai import LLM
+from typing import Any
 
 from backend.common.config import AppMode, settings
 from backend.common.services.network import build_request_headers, build_retry_session
@@ -19,7 +18,12 @@ _ENGINE_READY_CACHE: dict[str, object] = {
 _ENGINE_CACHE_TTL_SECONDS = 30.0
 
 
-def _build_remote_engine_llm() -> LLM:
+def _build_remote_engine_llm() -> Any:
+    try:
+        from crewai import LLM
+    except ImportError as exc:
+        raise RuntimeError("CrewAI is not installed in this environment.") from exc
+
     model, base_url, api_key = _resolve_remote_engine_config()
     check_remote_engine_ready()
     return LLM(
@@ -102,7 +106,12 @@ def is_remote_engine_enabled() -> bool:
     return settings.ENGINE_ENABLED
 
 
-def build_llm(api_keys: dict | None = None) -> LLM:
+def build_llm(api_keys: dict | None = None) -> Any:
+    try:
+        from crewai import LLM
+    except ImportError as exc:
+        raise RuntimeError("CrewAI is not installed in this environment.") from exc
+
     if settings.ENGINE_ENABLED:
         return _build_remote_engine_llm()
 

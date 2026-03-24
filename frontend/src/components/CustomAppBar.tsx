@@ -1,6 +1,6 @@
 import React from 'react';
-import { AppBar, Toolbar, Typography, Container, Tabs, Tab, Button, Box, Chip } from '@mui/material';
-import { SmartToy as BotIcon, Psychology as BrainIcon, Newspaper as NewsIcon, Settings as SettingsIcon } from '@mui/icons-material';
+import { AppBar, Toolbar, Typography, Container, Tabs, Tab, Button, Box, Chip, Stack } from '@mui/material';
+import { AutoAwesome as SparkIcon, Psychology as BrainIcon, Newspaper as NewsIcon, Settings as SettingsIcon } from '@mui/icons-material';
 
 import { useAuth } from '../features/auth/AuthProvider';
 import SettingsDialog from './SettingsDialog';
@@ -18,15 +18,35 @@ export default function CustomAppBar({ tabIndex, setTabIndex }: CustomAppBarProp
     return (
         <>
             <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
-                <Container maxWidth="lg">
-                    <Toolbar disableGutters>
-                        <BotIcon sx={{ mr: 1, color: 'primary.main' }} />
-                        <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1 }}>
-                            Newsroom Agent
-                        </Typography>
+                <Container maxWidth="xl">
+                    <Toolbar disableGutters sx={{ gap: 2, py: 1.5, alignItems: 'center' }}>
+                        <Stack direction="row" spacing={1.5} sx={{ flexGrow: 1, alignItems: 'center', minWidth: 0 }}>
+                            <Box
+                                sx={{
+                                    width: 44,
+                                    height: 44,
+                                    borderRadius: '14px',
+                                    display: 'grid',
+                                    placeItems: 'center',
+                                    bgcolor: 'primary.main',
+                                    color: 'primary.contrastText',
+                                    boxShadow: '0 16px 32px rgba(15, 23, 42, 0.18)',
+                                }}
+                            >
+                                <SparkIcon />
+                            </Box>
+                            <Box sx={{ minWidth: 0 }}>
+                                <Typography variant="h6" noWrap component="div">
+                                    Lumeward AI Newsroom
+                                </Typography>
+                                <Typography variant="body2" color="text.secondary" noWrap>
+                                    Personalized business intelligence, live synthesis, and explainers built for how you think
+                                </Typography>
+                            </Box>
+                        </Stack>
 
                         <Tabs value={tabIndex} onChange={(_e, val) => setTabIndex(val)} textColor="primary" indicatorColor="primary">
-                            <Tab icon={<NewsIcon />} label="News" />
+                            <Tab icon={<NewsIcon />} label="Experience" />
                             <Tab icon={<BrainIcon />} label="Memory" />
                         </Tabs>
 

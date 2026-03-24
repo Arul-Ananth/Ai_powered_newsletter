@@ -43,8 +43,11 @@ async def generate_news(
             user_id=principal.user_id,
             context=str(context),
             api_keys=api_keys,
+            persona=request.persona,
+            briefing_mode=request.briefing_mode,
+            preferred_languages=request.preferred_languages,
+            context_notes=request.context_notes,
         )
-        content = result_response.content
         input_tok = 100
         output_tok = 100
     except Exception as exc:
@@ -53,11 +56,7 @@ async def generate_news(
 
     receipt = billing.process_transaction(session, principal.user_id, request.topic, input_tok, output_tok)
 
-    return NewsResponse(
-        topic=request.topic,
-        content=content,
-        bill=receipt,
-    )
+    return result_response.model_copy(update={"bill": receipt})
 
 
 @router.post("/feedback", response_model=FeedbackResponse)

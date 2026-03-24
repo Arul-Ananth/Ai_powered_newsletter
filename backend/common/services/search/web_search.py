@@ -2,8 +2,21 @@ from typing import Type, Union
 import warnings
 
 import requests
-from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
+
+try:
+    from crewai.tools import BaseTool
+except ImportError:  # pragma: no cover - optional runtime dependency
+    class BaseTool:  # type: ignore[override]
+        name = "Tool"
+        description = ""
+        args_schema = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__()
+
+        def run(self, *args, **kwargs):
+            return self._run(*args, **kwargs)
 
 from backend.common.config import AppMode, settings
 from backend.common.services.network import build_request_headers, build_retry_session

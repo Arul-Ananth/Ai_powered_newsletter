@@ -1,6 +1,3 @@
-from crewai import Agent, Crew, Task
-
-
 def build_newsletter_crew(
     topic: str,
     context: str,
@@ -9,7 +6,12 @@ def build_newsletter_crew(
     *,
     time_sensitive: bool = False,
     runtime_date_label: str | None = None,
-) -> Crew:
+) -> object:
+    try:
+        from crewai import Agent, Crew, Task
+    except ImportError as exc:
+        raise RuntimeError("CrewAI is not installed in this environment.") from exc
+
     researcher_backstory = (
         "You find facts matching user interests. "
         "Use the Web Search tool for any external research."

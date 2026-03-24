@@ -7,14 +7,23 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from qdrant_client import QdrantClient
-from qdrant_client.http import models
-from sentence_transformers import SentenceTransformer
 from sqlmodel import Session, select
 
 from backend.common.config import AppMode, settings
 from backend.common.database import engine
 from backend.common.models.sql import EventRaw
+
+try:
+    from qdrant_client import QdrantClient
+    from qdrant_client.http import models
+except ImportError:  # pragma: no cover - optional runtime dependency
+    QdrantClient = None
+    models = None
+
+try:
+    from sentence_transformers import SentenceTransformer
+except ImportError:  # pragma: no cover - optional runtime dependency
+    SentenceTransformer = None
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +58,8 @@ _CLIPBOARD_STOPWORDS = {
 
 
 def _create_client() -> QdrantClient:
+    if QdrantClient is None:
+        return None
     if settings.APP_MODE == AppMode.DESKTOP:
         return QdrantClient(path=str(settings.DATA_DIR / "qdrant_db"))
     qdrant_url = os.getenv("QDRANT_URL")
@@ -62,6 +73,8 @@ client = _create_client()
 
 def get_embedder() -> SentenceTransformer:
     global _embedder
+    if SentenceTransformer is None:
+        raise RuntimeError("sentence-transformers is not installed.")
     if _embedder is None:
         with _embedder_lock:
             if _embedder is None:
@@ -70,6 +83,8 @@ def get_embedder() -> SentenceTransformer:
 
 
 def ensure_collection(name: str) -> None:
+    if client is None or models is None:
+        return
     if client.collection_exists(name):
         return
     client.create_collection(
@@ -82,6 +97,8 @@ def ensure_collection(name: str) -> None:
 
 
 def _query_collection(collection: str, user_id: int, query: str, limit: int = 3) -> list[str]:
+    if client is None or models is None or SentenceTransformer is None:
+        return []
     try:
         ensure_collection(collection)
         query_vector = get_embedder().encode(query).tolist()
@@ -114,6 +131,9 @@ def get_user_context(user_id: int, topic: str) -> str:
 
 
 def save_feedback(user_id: int, topic: str, feedback: str, sentiment: str) -> None:
+    if client is None or models is None or SentenceTransformer is None:
+        logger.warning("Skipping feedback persistence because vector memory dependencies are unavailable.")
+        return
     ensure_collection(settings.QDRANT_COLLECTION_USER_PROFILE)
     text = f"Topic: {topic}. User Feedback: {feedback}. Sentiment: {sentiment}"
     vector = get_embedder().encode(text).tolist()
@@ -138,6 +158,8 @@ def save_feedback(user_id: int, topic: str, feedback: str, sentiment: str) -> No
 
 
 def fetch_memories(user_id: int):
+    if client is None or models is None:
+        return []
     try:
         ensure_collection(settings.QDRANT_COLLECTION_USER_PROFILE)
         response = client.scroll(
