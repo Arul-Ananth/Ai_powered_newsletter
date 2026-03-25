@@ -36,10 +36,37 @@ interface ProfileResponse {
     memories: RawMemoryRecord[];
 }
 
-export interface BriefingSection {
+export interface HeroSection {
+    headline: string;
+    dek: string;
+    why_it_matters: string;
+    why_for_you: string;
+    experience_hint: string;
+}
+
+export interface PersonalizedFeedCard {
+    id: string;
     title: string;
-    summary: string;
-    insight: string;
+    why_it_matters: string;
+    relevance_reason: string;
+    urgency: string;
+    business_angle: string;
+    action_label: string;
+}
+
+export interface NavigatorRisk {
+    risk: string;
+    severity: string;
+    signal: string;
+}
+
+export interface NavigatorSection {
+    overview: string;
+    what_changed: string;
+    second_order_effects: string[];
+    contrarian_perspective: string;
+    risk_matrix: NavigatorRisk[];
+    what_to_watch: string[];
 }
 
 export interface StoryEvent {
@@ -49,6 +76,32 @@ export interface StoryEvent {
     sentiment: string;
 }
 
+export interface KeyPlayer {
+    name: string;
+    role: string;
+    stake: string;
+}
+
+export interface SentimentPoint {
+    label: string;
+    score: number;
+    summary: string;
+}
+
+export interface Prediction {
+    label: string;
+    probability: string;
+    rationale: string;
+}
+
+export interface StoryArc {
+    narrative_shift: string;
+    timeline: StoryEvent[];
+    key_players: KeyPlayer[];
+    sentiment_points: SentimentPoint[];
+    predictions: Prediction[];
+}
+
 export interface SignalMetric {
     label: string;
     value: string;
@@ -56,22 +109,37 @@ export interface SignalMetric {
     implication: string;
 }
 
-export interface TranslationSnippet {
-    language: string;
-    headline: string;
-    summary: string;
-}
-
 export interface VideoScene {
     scene: string;
+    start_second: number;
+    end_second: number;
     visual: string;
     narration: string;
+    overlay_text: string;
+    chart_cue: string;
 }
 
-export interface CoverageCluster {
-    title: string;
-    angle: string;
-    why_it_matters: string;
+export interface VideoStudio {
+    duration_seconds: number;
+    playback_label: string;
+    scenes: VideoScene[];
+}
+
+export interface VernacularCard {
+    language: string;
+    headline: string;
+    explainer: string;
+    local_context: string;
+    takeaway: string;
+}
+
+export interface ExtensionSignalStatus {
+    connected: boolean;
+    event_count: number;
+    recent_domains: string[];
+    topic_tags: string[];
+    last_seen: string | null;
+    consent_mode: string;
 }
 
 export interface NewsExperience {
@@ -79,27 +147,32 @@ export interface NewsExperience {
     persona_label: string;
     briefing_mode: string;
     briefing_mode_label: string;
-    headline: string;
-    dek: string;
-    user_angle: string;
-    contrarian_view: string;
-    watch_next: string[];
-    follow_up_questions: string[];
-    sections: BriefingSection[];
-    timeline: StoryEvent[];
+    hero: HeroSection;
+    personalized_feed: PersonalizedFeedCard[];
+    navigator: NavigatorSection;
+    story_arc: StoryArc;
+    video_studio: VideoStudio;
+    vernacular: VernacularCard[];
     signals: SignalMetric[];
-    translations: TranslationSnippet[];
-    video_scenes: VideoScene[];
-    coverage_clusters: CoverageCluster[];
+    follow_up_questions: string[];
+    raw_briefing_markdown: string;
+    extension_status: ExtensionSignalStatus;
 }
 
 interface GenerateBriefingOptions {
-    serper?: string;
-    openai?: string;
     persona?: string;
     briefingMode?: string;
     preferredLanguages?: string[];
     contextNotes?: string;
+}
+
+export interface BrowserTelemetryStatus {
+    connected: boolean;
+    event_count: number;
+    recent_domains: string[];
+    topic_tags: string[];
+    last_seen: string | null;
+    consent_mode: string;
 }
 
 function normalizeMemory(item: RawMemoryRecord, index: number): MemoryRecord {
@@ -118,8 +191,6 @@ export const api = {
                 method: 'POST',
                 body: {
                     topic,
-                    serper_api_key: options?.serper,
-                    openai_api_key: options?.openai,
                     persona: options?.persona || 'investor',
                     briefing_mode: options?.briefingMode || 'navigator',
                     preferred_languages: options?.preferredLanguages || [],
@@ -149,5 +220,9 @@ export const api = {
         const data = await apiRequest<ProfileResponse>('/news/profile');
         const items = Array.isArray(data.memories) ? data.memories : [];
         return items.map(normalizeMemory);
+    },
+
+    getBrowserTelemetryStatus: async (): Promise<BrowserTelemetryStatus> => {
+        return await apiRequest<BrowserTelemetryStatus>('/telemetry/browser/status');
     },
 };

@@ -14,6 +14,7 @@ INTERACTIVE_PROVIDER = "interactive_password"
 TRUSTED_LAN_PROVIDER = "trusted_lan"
 DESKTOP_LOCAL_PROVIDER = "desktop_local"
 SESSION_TRANSPORT = "bearer_session"
+EXTENSION_SESSION_TRANSPORT = "browser_extension"
 
 
 def _normalize_subject(value: str) -> str:
@@ -183,15 +184,26 @@ def ensure_desktop_local_user(
     return user, identity
 
 
-def create_session_token(session: Session, *, user: User, identity: AuthIdentity) -> str:
+def create_session_token(
+    session: Session,
+    *,
+    user: User,
+    identity: AuthIdentity,
+    remember_session: bool = False,
+    transport: str = SESSION_TRANSPORT,
+) -> str:
     raw_token = secrets.token_urlsafe(32)
     now = datetime.utcnow()
+    if remember_session:
+        expires_at = now + timedelta(days=settings.AUTH_SESSION_REMEMBER_DAYS)
+    else:
+        expires_at = now + timedelta(minutes=settings.AUTH_SESSION_EXPIRE_MINUTES)
     auth_session = AuthSession(
         user_id=user.id,
         identity_id=identity.id,
-        transport=SESSION_TRANSPORT,
+        transport=transport,
         token_hash=hash_session_token(raw_token),
-        expires_at=now + timedelta(minutes=settings.AUTH_SESSION_EXPIRE_MINUTES),
+        expires_at=expires_at,
         last_used_at=now,
     )
     session.add(auth_session)

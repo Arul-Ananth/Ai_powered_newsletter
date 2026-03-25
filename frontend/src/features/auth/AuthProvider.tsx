@@ -9,9 +9,9 @@ import {
 } from 'react';
 
 import { ApiError } from '../../services/http';
-import { getAuthStatus, login as loginRequest, logout as logoutRequest, signup as signupRequest } from './api';
-import { clearSessionToken, getSessionToken, setSessionToken } from './storage';
-import { buildOfflineAuthStatus, type AuthContextValue, type AuthStatusResponse, type SignupResponse } from './types';
+import { createExtensionToken as createExtensionTokenRequest, getAuthStatus, login as loginRequest, logout as logoutRequest, signup as signupRequest } from './api';
+import { clearSessionToken, setSessionToken } from './storage';
+import { buildOfflineAuthStatus, type AuthContextValue, type AuthStatusResponse } from './types';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
@@ -32,12 +32,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refreshStatus = useCallback(async () => {
         try {
             const nextStatus = await getAuthStatus();
-            if (!nextStatus.authenticated && getSessionToken()) {
+            if (!nextStatus.authenticated) {
                 clearSessionToken();
             }
             setStatus(nextStatus);
         } catch (error) {
-            clearSessionToken();
             setStatus(normalizeAuthBootstrapError(error));
         }
     }, []);
@@ -47,14 +46,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         (async () => {
             try {
                 const nextStatus = await getAuthStatus();
-                if (!nextStatus.authenticated && getSessionToken()) {
+                if (!nextStatus.authenticated) {
                     clearSessionToken();
                 }
                 if (active) {
                     setStatus(nextStatus);
                 }
             } catch (error) {
-                clearSessionToken();
                 if (active) {
                     setStatus(normalizeAuthBootstrapError(error));
                 }
@@ -69,20 +67,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
     }, []);
 
-    const login = useCallback(async (email: string, password: string) => {
-        const nextStatus = await loginRequest(email, password);
+    const login = useCallback(async (email: string, password: string, rememberSession: boolean) => {
+        const nextStatus = await loginRequest(email, password, rememberSession);
         if (nextStatus.session_token) {
-            setSessionToken(nextStatus.session_token);
-        } else {
-            clearSessionToken();
+            setSessionToken(nextStatus.session_token, rememberSession);
         }
-        const refreshed = await getAuthStatus();
-        setStatus(refreshed);
-        return refreshed;
+        setStatus(nextStatus);
+        return nextStatus;
     }, []);
 
-    const signup = useCallback(async (fullName: string, email: string, password: string): Promise<SignupResponse> => {
-        return signupRequest(fullName, email, password);
+    const signup = useCallback(async (fullName: string, email: string, password: string, rememberSession: boolean): Promise<AuthStatusResponse> => {
+        const nextStatus = await signupRequest(fullName, email, password, rememberSession);
+        if (nextStatus.session_token) {
+            setSessionToken(nextStatus.session_token, rememberSession);
+        }
+        setStatus(nextStatus);
+        return nextStatus;
     }, []);
 
     const logout = useCallback(async () => {
@@ -99,6 +99,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     }, []);
 
+    const createExtensionToken = useCallback(async () => {
+        return createExtensionTokenRequest();
+    }, []);
+
     const value = useMemo<AuthContextValue>(
         () => ({
             loading,
@@ -107,8 +111,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             login,
             signup,
             logout,
+            createExtensionToken,
         }),
-        [loading, status, refreshStatus, login, signup, logout],
+        [loading, status, refreshStatus, login, signup, logout, createExtensionToken],
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

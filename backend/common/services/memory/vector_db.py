@@ -60,15 +60,23 @@ _CLIPBOARD_STOPWORDS = {
 def _create_client() -> QdrantClient:
     if QdrantClient is None:
         return None
-    if settings.APP_MODE == AppMode.DESKTOP:
-        return QdrantClient(path=str(settings.DATA_DIR / "qdrant_db"))
-    qdrant_url = os.getenv("QDRANT_URL")
-    if qdrant_url:
-        return QdrantClient(url=qdrant_url)
-    return QdrantClient(path=str(_ROOT_DIR / "qdrant_db_local"))
+    try:
+        if settings.APP_MODE == AppMode.DESKTOP:
+            return QdrantClient(path=str(settings.DATA_DIR / "qdrant_db"))
+        qdrant_url = os.getenv("QDRANT_URL")
+        if qdrant_url:
+            return QdrantClient(url=qdrant_url)
+        return QdrantClient(path=str(_ROOT_DIR / "qdrant_db_local"))
+    except Exception as exc:
+        logger.warning("Qdrant client unavailable; vector memory disabled for this process: %s", exc)
+        return None
 
 
 client = _create_client()
+
+
+def get_client() -> QdrantClient | None:
+    return client
 
 
 def get_embedder() -> SentenceTransformer:

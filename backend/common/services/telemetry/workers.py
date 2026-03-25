@@ -16,7 +16,7 @@ from backend.common.database import engine
 from backend.common.models.sql import DerivedMemory, EventRaw, FilesIndex
 from backend.common.services.telemetry.event_bus import EventBus, EventPriority, TelemetryEvent
 from backend.common.services.telemetry.ingestion import chunk_text, extract_text_from_file, file_sha256
-from backend.common.services.memory.vector_db import client, ensure_collection, get_embedder
+from backend.common.services.memory.vector_db import ensure_collection, get_client, get_embedder
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +118,11 @@ class DocumentIngestionWorker:
             _update_file_index(path, "error", "No text extracted")
             return
 
+        client = get_client()
+        if client is None:
+            _update_file_index(path, "skipped", "Vector store unavailable")
+            return
+
         ensure_collection(settings.QDRANT_COLLECTION_USER_DOCS)
         vectors = get_embedder().encode(chunks).tolist()
         points = []
@@ -164,6 +169,11 @@ class SessionSummaryWorker:
         if not summary:
             return
         user_id = _coerce_user_id(event.payload.get("user_id"))
+
+        client = get_client()
+        if client is None:
+            logger.warning("Skipping session summary persistence because vector store is unavailable.")
+            return
 
         ensure_collection(settings.QDRANT_COLLECTION_SESSION_MEMORY)
         vector = get_embedder().encode(summary).tolist()
@@ -232,6 +242,11 @@ class UserProfileRollupWorker:
 
             summary_texts = [m.summary_text for m in summary_count[-settings.PROFILE_ROLLUP_EVERY :]]
             profile_text = "User profile rollup:\n" + "\n".join(summary_texts)
+
+            client = get_client()
+            if client is None:
+                logger.warning("Skipping profile rollup because vector store is unavailable.")
+                return
 
             ensure_collection(settings.QDRANT_COLLECTION_USER_PROFILE)
             vector = get_embedder().encode(profile_text).tolist()

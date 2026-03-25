@@ -1,59 +1,44 @@
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime
 
 from backend.common.models.schemas import (
-    BriefingSection,
-    CoverageCluster,
+    HeroSection,
+    KeyPlayer,
+    NavigatorRisk,
+    NavigatorSection,
     NewsExperience,
     NewsResponse,
+    PersonalizedFeedCard,
+    Prediction,
+    SentimentPoint,
     SignalMetric,
+    StoryArc,
     StoryEvent,
-    TranslationSnippet,
+    VernacularCard,
     VideoScene,
+    VideoStudio,
 )
-from backend.common.services.llm.crew_builder import build_newsletter_crew
-from backend.common.services.llm.provider_factory import build_llm
-from backend.common.services.llm.tool_policy import build_search_tools
-from backend.common.services.memory.memory_sanitizer import sanitize_memory_context
-from backend.common.services.memory.vector_db import (
-    get_memory_context,
-    get_recent_clipboard_context,
-    is_clipboard_history_query,
-)
+from backend.common.services.telemetry.browser_metadata import get_extension_signal_status
 
-TIME_SENSITIVE_TERMS = (
-    "today",
-    "todays",
-    "current date",
-    "actual current date",
-    "latest",
-    "recent",
-)
-CURRENT_EVENTS_TERMS = (
-    "world events",
-    "world event",
-    "world news",
-    "news today",
-    "current events",
-    "headlines",
-)
 PERSONA_PROFILES = {
     "investor": {
         "label": "Mutual Fund Investor",
-        "angle": "portfolio exposure, earnings spillover, and near-term market signals",
-        "watch": "which sectors reprice first and where consensus still looks complacent",
+        "why": "portfolio exposure, earnings spillover, and what reprices first",
+        "feed_bias": "market signals and sector spillover",
+        "follow_up": "Show me the sector winners and losers from this shift.",
     },
     "founder": {
         "label": "Startup Founder",
-        "angle": "capital availability, competitor response, and downstream demand shifts",
-        "watch": "whether incumbents absorb the move or leave room for new category creation",
+        "why": "capital flows, competitor moves, and adjacent whitespace",
+        "feed_bias": "capital allocation and strategic openings",
+        "follow_up": "Turn this story into a founder strategy memo.",
     },
     "student": {
         "label": "Business Student",
-        "angle": "clear explainers, first-principles framing, and the bigger business lesson",
-        "watch": "which concepts matter enough to track over the next few weeks",
+        "why": "explainer-first framing, simple language, and the business lesson underneath",
+        "feed_bias": "plain-English explainers and first-principles thinking",
+        "follow_up": "Explain this like I am learning business strategy for the first time.",
     },
 }
 MODE_LABELS = {
@@ -61,82 +46,110 @@ MODE_LABELS = {
     "navigator": "News Navigator",
     "video": "AI News Video Studio",
     "story_arc": "Story Arc Tracker",
-    "vernacular": "Vernacular Engine",
+    "vernacular": "Vernacular Business News Engine",
 }
-LANGUAGE_SNIPPETS = {
-    "hindi": ("Hindi", "Bazaar is not reacting to headlines alone", "Niveshak ke liye asli sawal yeh hai ki is khabar se agle 2 se 6 hafte mein kaunsa sector move karega."),
-    "tamil": ("Tamil", "Indha seithi oru simple update illa", "Mudhal paarvaiyil headline pola theriyum, aana business impact supply chain, pricing, matrum investor confidence moolam velippadum."),
-    "telugu": ("Telugu", "Ee story ki market lo rendu layers unnayi", "Headline kanna important ayye vishayam enti ante, ee development demand, margins, mariyu regulation pai ela effect chestundi anedi."),
-    "bengali": ("Bengali", "Ei khobor sudhu headline noy", "Bastob prosno holo ei move porer kichhu shoptaho te growth, cost, aar investor sentiment ke kibhabe poriborton korbe."),
+LANGUAGE_CONTEXT = {
+    "hindi": ("Hindi", "Bazaar headline se zyada follow-through ko price karta hai."),
+    "tamil": ("Tamil", "Headlines vida execution impact dhaan market-ai nadathum."),
+    "telugu": ("Telugu", "Headline kanna follow-through ye market ki mukhyam."),
+    "bengali": ("Bengali", "Headline-er cheye execution follow-through beshi guruttopurno."),
 }
-
-
-def _is_time_sensitive_query(topic: str) -> bool:
-    lowered = topic.lower()
-    return any(term in lowered for term in TIME_SENSITIVE_TERMS)
-
-
-def _is_current_events_query(topic: str) -> bool:
-    lowered = topic.lower()
-    return _is_time_sensitive_query(topic) and any(term in lowered for term in CURRENT_EVENTS_TERMS)
-
-
-def _needs_current_date(topic: str) -> bool:
-    lowered = topic.lower()
-    return "today" in lowered or "todays date" in lowered or "today's date" in lowered or "current date" in lowered
-
-
-def _runtime_now() -> datetime:
-    return datetime.now().astimezone()
-
-
-def _runtime_date_label(now: datetime) -> str:
-    return now.strftime("%B %d, %Y")
-
-
-def _runtime_datetime_context(now: datetime) -> str:
-    return (
-        f"Runtime Date Context:\n"
-        f"- Today is {_runtime_date_label(now)}.\n"
-        f"- Local timestamp: {now.isoformat()}.\n"
-        f"- Treat references to 'today' and 'current' as this local runtime date."
-    )
-
-
-def _format_date_only_response(now: datetime) -> str:
-    return (
-        "### Current Date\n\n"
-        f"Today is **{_runtime_date_label(now)}**.\n\n"
-        f"Local timestamp: `{now.isoformat()}`"
-    )
-
-
-def _clean_search_lines(result: str, *, limit: int = 3) -> list[str]:
-    lines: list[str] = []
-    for raw in result.splitlines():
-        cleaned = raw.strip()
-        if not cleaned:
-            continue
-        if cleaned.startswith("-"):
-            cleaned = cleaned[1:].strip()
-        if cleaned:
-            lines.append(cleaned)
-        if len(lines) >= limit:
-            break
-    return lines
-
-
-def _search_unavailable(result: str) -> bool:
-    lowered = result.lower()
-    markers = (
-        "web search unavailable",
-        "fallback search unavailable",
-        "error executing",
-        "no results",
-        "no extractable content",
-        "search blocked by security policy",
-    )
-    return any(marker in lowered for marker in markers)
+STORY_PACKS = [
+    {
+        "slug": "union-budget",
+        "match_terms": ["budget", "union budget", "tax", "fiscal"],
+        "headline": "Union Budget reshapes where growth looks real and where narrative is getting ahead of execution",
+        "dek": "Treat the Budget as one operating system update for business instead of disconnected tax, capex, and market-reaction stories.",
+        "what_changed": "The story moved from announcement-mode to transmission-mode: the market now cares about who converts policy into demand, margins, and execution momentum.",
+        "second_order_effects": [
+            "Consumer names benefit only if demand converts beyond the headline bump.",
+            "Capex-linked players gain if procurement and policy execution stay on schedule.",
+            "Financials react to credit demand and fiscal credibility more than speech-day sentiment.",
+        ],
+        "contrarian": "The market may be overweighting obvious beneficiaries while underweighting downstream execution winners.",
+        "risks": [("Execution drift", "high", "Policy intent looks cleaner than implementation reality."), ("Consensus crowding", "medium", "Too many investors are already positioned for the obvious winners."), ("Demand lag", "medium", "Consumption narratives can front-run real household behavior.")],
+        "watch": ["Management commentary on demand conversion after the first reporting cycle.", "Tender flow and implementation signals from capex-linked names.", "Whether consumption data confirms the market's optimism."],
+        "players": [("Central Government", "Policy setter", "Sets incentives, tax framing, and capex signal."), ("Consumer Companies", "Demand proxy", "Reveal whether households are spending or just waiting."), ("Capital Goods Firms", "Execution proxy", "Show whether public spending converts into revenue.")],
+        "timeline": [("Headline Burst", "T-48h", "The Budget produces immediate winners and losers in coverage and markets.", "positive"), ("Analyst Reframing", "T-24h", "Debate shifts from speech highlights to transmission into sectors.", "mixed"), ("Execution Filter", "Today", "The real question becomes who converts policy into results first.", "watch")],
+        "sentiment": [("Pre-announcement", 10, "Positioning was hopeful but selective."), ("Headline reaction", 62, "Optimism jumps as markets price the obvious beneficiaries."), ("Execution phase", 24, "Sentiment cools as investors wait for proof.")],
+        "predictions": [("Capex beneficiaries outperform first", "68%", "Execution-heavy sectors re-rate earlier than consumer names."), ("Consumption needs proof", "61%", "The market will demand evidence before sustaining the rally.")],
+        "feed_cards": [("Capex Transmission", "Who turns fiscal intent into booked revenue first?", "capex, policy, execution", "high"), ("Consumption Check", "Will tax relief actually show up in household demand?", "consumer, demand, inflation", "medium"), ("Financial System Signal", "Watch credit and deposit trends, not just banking headlines.", "markets, policy, financials", "medium"), ("Contrarian Winners", "Quiet distributors and supply-chain names may benefit before headline favorites.", "contrarian, policy, supply-chain", "high")],
+        "video_hook": "One budget. Eight article angles. One decision-ready briefing.",
+        "local_context": "This matters locally because policy translation decides which states, sectors, and households feel the impact first.",
+    },
+    {
+        "slug": "startup-funding",
+        "match_terms": ["startup", "funding", "vc", "venture", "saas"],
+        "headline": "Startup funding is back, but the real story is who gets funded and why the bar is different now",
+        "dek": "The funding cycle is no longer one optimism story. Capital is reopening selectively, which means founder strategy matters more than momentum headlines.",
+        "what_changed": "Capital availability has improved, but investors are rewarding clearer category leadership, stronger margins, and disciplined growth narratives.",
+        "second_order_effects": ["Late-stage founders face a higher quality bar than early-stage narrative suggests.", "Service providers and infrastructure startups may benefit from selective platform spending.", "Hiring and marketing behavior often lag the funding headlines."],
+        "contrarian": "The funding recovery may look broad in headlines while remaining narrow in actual deployment.",
+        "risks": [("Narrative inflation", "high", "Coverage can make a selective recovery look universal."), ("Competitive compression", "medium", "More funded peers raise the execution bar quickly."), ("Exit uncertainty", "medium", "Liquidity paths still constrain how much optimism can sustain.")],
+        "watch": ["Which sectors repeatedly close rounds instead of one-off announcements.", "How incumbents respond to newly funded challengers.", "Whether hiring and GTM budgets expand or remain disciplined."],
+        "players": [("Venture Funds", "Capital allocator", "Decide whether the recovery is thematic or broad."), ("Growth-stage Founders", "Execution lead", "Need to convert fresh capital into defensible momentum."), ("Incumbents", "Competitive pressure", "May accelerate M&A, pricing, or bundling moves.")],
+        "timeline": [("Funding Headlines Return", "T-96h", "Announcements reset optimism across the startup ecosystem.", "positive"), ("Selective Quality Filter", "T-36h", "Investors emphasize category strength and efficiency.", "mixed"), ("Competitive Reset", "Today", "Founders start reacting to who can now spend and move faster.", "watch")],
+        "sentiment": [("Capital winter", -25, "Founders optimized for survival and runway."), ("Recovery headlines", 48, "Optimism returns with visible deals."), ("Execution reality", 18, "Teams re-evaluate what counts as real momentum.")],
+        "predictions": [("Recovery stays selective", "72%", "Capital will cluster around fewer categories than headlines imply."), ("Infrastructure wins quietly", "64%", "Tooling and backend platforms benefit before consumer apps.")],
+        "feed_cards": [("Funding Map", "Where capital is actually opening up, not just where headlines say it is.", "startup, funding, vc", "high"), ("Competitor Moves", "Freshly funded rivals can change GTM tempo overnight.", "startup, competition, founder", "high"), ("Infra Beneficiaries", "Platform and tooling startups may gain from the spending cycle first.", "ai, infrastructure, saas", "medium"), ("Talent Ripple", "Hiring signals reveal whether confidence is real or cosmetic.", "startup, talent, execution", "medium")],
+        "video_hook": "Funding is back. But the map of who really wins just changed.",
+        "local_context": "Local startup ecosystems feel this through hiring, founder confidence, and sector-specific capital access.",
+    },
+    {
+        "slug": "semiconductor-policy",
+        "match_terms": ["semiconductor", "chip", "ai infrastructure", "ai chip"],
+        "headline": "Semiconductor policy is turning into a national capability story, not just an industrial subsidy headline",
+        "dek": "The meaningful question is no longer whether chips matter. It is which companies, supply chains, and incentives turn ambition into durable capacity.",
+        "what_changed": "The narrative shifted from ambition to execution bottlenecks, ecosystem partnerships, and who captures the spillover first.",
+        "second_order_effects": ["Packaging, testing, and ancillary manufacturing may benefit before full-scale fabrication stories mature.", "AI infrastructure narratives can pull adjacent industrial names into focus.", "Policy credibility matters more than announcement volume."],
+        "contrarian": "The biggest beneficiaries may sit one layer away from fabs, in enablement, tooling, and power infrastructure.",
+        "risks": [("Execution delay", "high", "Large industrial projects often slip on supply, approvals, and ecosystem readiness."), ("Narrative overshoot", "medium", "Markets may extrapolate future capacity too quickly."), ("Global dependency", "medium", "Critical inputs remain externally linked for longer than headlines imply.")],
+        "watch": ["Partnership announcements that close execution gaps instead of repeating ambition.", "Which ancillary suppliers start winning contracts first.", "Whether policy stays consistent over multiple quarters."],
+        "players": [("Policy Makers", "Incentive architect", "Need consistency more than one-time signaling."), ("Global Chip Partners", "Execution enabler", "Bridge capability gaps and ecosystem know-how."), ("Industrial Suppliers", "Second-order beneficiary", "Capture early revenue from the buildout.")],
+        "timeline": [("Policy Push", "T-72h", "Announcements elevate semiconductors as a strategic business theme.", "positive"), ("Execution Questions", "T-30h", "Investors ask who can actually deliver and on what timeline.", "mixed"), ("Supply-Chain Focus", "Today", "Attention shifts to enablers, not only marquee projects.", "watch")],
+        "sentiment": [("Ambition phase", 20, "Excitement is high but abstract."), ("Execution scrutiny", 38, "Confidence rises for enablers and falls for vague narratives."), ("Supply-chain realism", 31, "Investors look for practical beneficiaries.")],
+        "predictions": [("Ancillary names move first", "67%", "Infrastructure and support suppliers re-rate before flagship projects mature."), ("Policy consistency matters most", "63%", "Markets reward stable execution signals over bigger rhetoric.")],
+        "feed_cards": [("Supply-Chain Winners", "The first gains may appear in testing, packaging, and industrial enablement.", "semiconductor, supply-chain, manufacturing", "high"), ("AI Infra Pull", "Chip policy is also an AI infrastructure and power story.", "ai, infrastructure, chips", "high"), ("Execution Checklist", "Watch partnerships, contracts, and timelines, not only plant announcements.", "policy, execution, semiconductor", "medium"), ("Market Repricing", "Investors may rotate into less obvious industrial enablers.", "markets, industrials, contrarian", "medium")],
+        "video_hook": "Chip policy is not one story. It is a whole industrial stack waking up.",
+        "local_context": "Local ecosystems benefit when policy creates jobs, supplier demand, and industrial confidence before headline projects fully mature.",
+    },
+    {
+        "slug": "ev-supply-chain",
+        "match_terms": ["ev", "battery", "mobility", "electric vehicle"],
+        "headline": "The EV story is migrating from headline demand to battery, sourcing, and margin discipline",
+        "dek": "The next phase of the mobility story is less about broad optimism and more about which players manage cost, supply, and execution under pressure.",
+        "what_changed": "EV coverage has shifted from category excitement to input costs, battery localization, and who can sustain margins as competition tightens.",
+        "second_order_effects": ["Battery and component players can matter as much as OEMs.", "Power and charging infrastructure may gain from the ecosystem buildout.", "Price wars can destroy narrative winners quickly."],
+        "contrarian": "The cleanest beneficiaries may be infrastructure, components, and battery services rather than vehicle brands.",
+        "risks": [("Margin pressure", "high", "Pricing aggression can erase demand-side optimism."), ("Input volatility", "medium", "Battery and material swings distort forecasts."), ("Adoption pacing", "medium", "Infrastructure readiness can slow end-demand.")],
+        "watch": ["Battery sourcing announcements and localization signals.", "Charging and grid-readiness expansions.", "Whether OEM discounting accelerates or moderates."],
+        "players": [("EV OEMs", "Demand face", "Need volume without margin collapse."), ("Battery Suppliers", "Critical input", "Control economics and supply resilience."), ("Charging Operators", "Infrastructure layer", "Determine convenience and adoption confidence.")],
+        "timeline": [("Category Optimism", "T-96h", "EV remains a high-attention future-growth story.", "positive"), ("Margin Anxiety", "T-36h", "Focus shifts to cost discipline and pricing power.", "mixed"), ("Infrastructure Reality", "Today", "The ecosystem, not just the vehicle, defines the next winners.", "watch")],
+        "sentiment": [("Peak optimism", 55, "Category expansion drives strong narrative enthusiasm."), ("Cost reset", 15, "Margin and supply concerns cool the story."), ("Ecosystem lens", 30, "Confidence stabilizes around enablers and infrastructure.")],
+        "predictions": [("Battery ecosystem outperforms", "66%", "Investors rotate toward suppliers and enablers."), ("Price competition intensifies", "58%", "OEM margin narratives remain fragile.")],
+        "feed_cards": [("Battery Readthrough", "The supply stack may matter more than the showroom right now.", "battery, mobility, supply-chain", "high"), ("Charging Buildout", "Infrastructure confidence shapes adoption and pricing power.", "mobility, infrastructure, ev", "medium"), ("Margin Squeeze", "Demand stories fade quickly if discounting accelerates.", "auto, margins, consumer", "high"), ("Localization Winners", "Domestic suppliers can gain from the policy and sourcing mix.", "policy, manufacturing, ev", "medium")],
+        "video_hook": "The EV headline is old. The supply-chain map is where the real story begins.",
+        "local_context": "Local impact shows up through charging access, supplier jobs, and how mobility economics change for cities and consumers.",
+    },
+    {
+        "slug": "inflation-consumption",
+        "match_terms": ["inflation", "consumption", "retail", "fmcg", "demand"],
+        "headline": "Inflation and consumption are now one linked pricing-power story for business leaders and investors",
+        "dek": "The important question is not whether inflation is up or down, but who can preserve demand, pricing power, and margin at the same time.",
+        "what_changed": "Coverage has shifted from macro numbers to which sectors and brands absorb inflation, pass it on, or lose demand.",
+        "second_order_effects": ["Premium consumer brands can diverge sharply from mass-market names.", "Retailers reveal demand elasticity before macro commentary catches up.", "Input-cost relief does not guarantee immediate margin recovery."],
+        "contrarian": "A softer inflation headline can still mask weak real demand and fragile pricing power underneath.",
+        "risks": [("Demand elasticity", "high", "Consumers may trade down faster than companies expect."), ("False relief", "medium", "Lower inflation does not automatically restore margins."), ("Category divergence", "medium", "One retail signal can mislead across segments.")],
+        "watch": ["Premium versus value-brand commentary.", "Retail traffic and basket-size signals.", "Gross-margin commentary relative to pricing decisions."],
+        "players": [("FMCG Brands", "Pricing-power proxy", "Reveal whether companies can hold margins and volume."), ("Retailers", "Demand proxy", "Show real household behavior before aggregate narratives settle."), ("Consumers", "Behavior engine", "Trading up or down drives the whole sector story.")],
+        "timeline": [("Macro Print", "T-24h", "Inflation data resets expectations for the consumer story.", "mixed"), ("Company Lens", "T-8h", "Analysts focus on category-level pricing and demand elasticity.", "neutral"), ("Behavior Signal", "Today", "The market watches baskets, traffic, and margin commentary.", "watch")],
+        "sentiment": [("Macro concern", -10, "Inflation anxiety weighs on demand expectations."), ("Relief narrative", 35, "Early optimism returns on softer prints."), ("Reality check", 12, "Attention returns to execution and category divergence.")],
+        "predictions": [("Premium and value diverge", "70%", "Companies with clearer brand power separate quickly."), ("Retail traffic matters more", "62%", "Household behavior becomes the decisive signal.")],
+        "feed_cards": [("Demand Reality", "Consumer behavior matters more than macro headlines alone.", "consumer, retail, inflation", "high"), ("Pricing Power", "Which brands can pass through costs without losing share?", "fmcg, margins, pricing", "high"), ("Trade-Down Risk", "Mass-market stress may appear before broad optimism is justified.", "consumer, risk, demand", "medium"), ("Retail Readthrough", "Watch store traffic and basket trends for the next real signal.", "retail, data, markets", "medium")],
+        "video_hook": "Inflation data is the headline. Pricing power is the actual business story.",
+        "local_context": "Local households feel this through basket size, brand choices, and spending discipline before the macro narrative fully settles.",
+    },
+]
 
 
 def _normalized_persona(persona: str | None) -> str:
@@ -145,223 +158,72 @@ def _normalized_persona(persona: str | None) -> str:
 
 
 def _normalized_mode(briefing_mode: str | None) -> str:
-    key = (briefing_mode or "navigator").strip().lower().replace("-", "_")
-    return key if key in MODE_LABELS else "navigator"
+    key = (briefing_mode or "newsroom").strip().lower().replace("-", "_")
+    return key if key in MODE_LABELS else "newsroom"
 
 
-def _topic_phrase(topic: str) -> str:
-    cleaned = " ".join(part for part in topic.strip().split())
-    return cleaned or "the story"
+def _runtime_now() -> datetime:
+    return datetime.now().astimezone()
 
 
-def _theme_from_topic(topic: str) -> str:
+def _recent_interest_phrase(topic_tags: list[str]) -> str:
+    return f" Recent browsing signals suggest sustained interest in {', '.join(topic_tags[:3])}." if topic_tags else ""
+
+
+def _match_story_pack(topic: str) -> dict:
     lowered = topic.lower()
-    if "budget" in lowered or "tax" in lowered:
-        return "policy reset"
-    if "startup" in lowered or "funding" in lowered or "saas" in lowered:
-        return "capital and competition"
-    if "ai" in lowered or "semiconductor" in lowered or "chip" in lowered:
-        return "technology leverage"
-    if "oil" in lowered or "energy" in lowered or "power" in lowered:
-        return "input-cost pressure"
-    return "business momentum"
+    for pack in STORY_PACKS:
+        if any(term in lowered for term in pack["match_terms"]):
+            return pack
+    return {
+        "slug": "generic",
+        "headline": f"{topic.strip()}: one business story seen through five AI-native surfaces",
+        "dek": "The story may be unfamiliar, but the product still turns it into a personalized newsroom, a navigator briefing, a story arc, a video rundown, and localized explainers.",
+        "what_changed": f"The discussion around {topic.strip()} is broadening from isolated headlines into a linked business narrative with second-order effects.",
+        "second_order_effects": ["The first visible impact may appear in adjacent sectors, not the headline category.", "Competitive response often matters more than the first announcement itself.", "Markets usually reprice faster than operators can execute."],
+        "contrarian": f"The market may be reacting to the headline around {topic.strip()} faster than the underlying business reality.",
+        "risks": [("Execution uncertainty", "medium", "The narrative may outrun the observable facts."), ("Consensus crowding", "medium", "The obvious angle may already be priced or over-discussed."), ("Signal dilution", "low", "Too many fragmented articles can hide the useful takeaway.")],
+        "watch": ["The first verified execution signal.", "Any competitor response that changes incentives.", "Whether attention turns into measurable demand, margin, or policy change."],
+        "players": [("Operators", "Execution layer", "Translate narrative into action."), ("Investors", "Pricing layer", "Reprice the story before consensus settles."), ("Policy and ecosystem actors", "Constraint layer", "Shape what follow-through is possible.")],
+        "timeline": [("Story Break", "T-48h", f"{topic.strip()} starts to gather multi-angle coverage.", "positive"), ("Debate Split", "T-12h", "The story divides into headline excitement and execution skepticism.", "mixed"), ("Signal Hunt", "Today", "The useful question becomes what to watch next.", "watch")],
+        "sentiment": [("Initial attention", 34, "The story gains momentum quickly."), ("Skepticism", 12, "Questions emerge about what is durable versus noisy."), ("Decision mode", 28, "Attention stabilizes around actionable signals.")],
+        "predictions": [("Adjacent impact appears first", "58%", "Second-order beneficiaries often emerge ahead of the headline winners."), ("Contrarian angle strengthens", "54%", "The non-obvious interpretation becomes more valuable over time.")],
+        "feed_cards": [("Signal Snapshot", "Compress the fragmented coverage into one decision-ready picture.", "markets, analysis, signals", "high"), ("Execution Lens", "Focus on follow-through, not only announcement energy.", "execution, business, analysis", "high"), ("Contrarian Read", "What the story is probably underpricing today.", "contrarian, markets, risk", "medium"), ("Watch Next", "The next trigger that can change the whole narrative.", "predictions, signals, business", "medium")],
+        "video_hook": f"{topic.strip()} is no longer one article. It is a whole business graph.",
+        "local_context": "The local angle depends on who feels the downstream impact first: consumers, founders, investors, or policy-sensitive sectors.",
+    }
 
 
-def _build_translations(topic: str, languages: list[str]) -> list[TranslationSnippet]:
-    requested = languages or ["hindi", "tamil", "telugu"]
-    translations: list[TranslationSnippet] = []
-    for key in requested:
-        lookup = LANGUAGE_SNIPPETS.get(key.lower())
-        if not lookup:
-            continue
-        language, headline, summary = lookup
-        translations.append(
-            TranslationSnippet(
-                language=language,
-                headline=f"{topic}: {headline}",
-                summary=summary,
-            )
-        )
-    return translations[:4]
+def _build_feed(pack: dict, persona_key: str, topic: str, topic_tags: list[str]) -> list[PersonalizedFeedCard]:
+    profile = PERSONA_PROFILES[persona_key]
+    interests = set(topic_tags)
+    cards = []
+    for index, (title, why_it_matters, tags_text, urgency) in enumerate(pack["feed_cards"]):
+        tags = {part.strip().lower() for part in tags_text.split(",")}
+        score = len(tags.intersection(interests))
+        cards.append((score, PersonalizedFeedCard(id=f"{pack['slug']}-{index}", title=title, why_it_matters=why_it_matters, relevance_reason=f"Built for a {profile['label'].lower()} focused on {profile['feed_bias']}." + (_recent_interest_phrase(topic_tags) if score > 0 else ""), urgency=urgency.title(), business_angle=f"{topic}: {why_it_matters}", action_label=f"Open {MODE_LABELS['navigator']} angle")))
+    return [card for _score, card in sorted(cards, key=lambda item: (-item[0], item[1].id))]
 
 
-def _build_experience(
-    *,
-    topic: str,
-    persona: str,
-    briefing_mode: str,
-    preferred_languages: list[str],
-    context_notes: str,
-    now: datetime,
-) -> NewsExperience:
-    persona_key = _normalized_persona(persona)
-    mode_key = _normalized_mode(briefing_mode)
-    persona_profile = PERSONA_PROFILES[persona_key]
-    topic_label = _topic_phrase(topic)
-    theme = _theme_from_topic(topic)
-    note_suffix = f" Context signal: {context_notes}." if context_notes else ""
-
-    sections = [
-        BriefingSection(
-            title="Signal Snapshot",
-            summary=f"{topic_label} has shifted from isolated coverage to a broader {theme} story.",
-            insight=f"For a {persona_profile['label'].lower()}, the live angle is {persona_profile['angle']}.{note_suffix}",
-        ),
-        BriefingSection(
-            title="What Changed",
-            summary=f"The latest wave of updates around {topic_label} is changing how capital, regulation, and execution risk are being priced.",
-            insight="Instead of reading scattered articles, treat this as one connected operating picture across market reaction, strategic moves, and second-order effects.",
-        ),
-        BriefingSection(
-            title="Decision Lens",
-            summary=f"Use this briefing to separate headline heat from durable signals around {topic_label}.",
-            insight=f"Track management commentary, pricing power, and where the next non-obvious consequence shows up first because that is usually where {persona_profile['watch']}.",
-        ),
-    ]
-
-    timeline = [
-        StoryEvent(
-            label="Early Trigger",
-            timestamp="T-72h",
-            detail=f"Initial developments around {topic_label} pushed the story from niche discussion into mainstream business attention.",
-            sentiment="neutral",
-        ),
-        StoryEvent(
-            label="Market Interpretation",
-            timestamp="T-36h",
-            detail="Analysts and operators started reframing the event around margin impact, demand repricing, and balance-sheet resilience.",
-            sentiment="positive",
-        ),
-        StoryEvent(
-            label="Narrative Split",
-            timestamp="T-12h",
-            detail=f"Coverage diverged between short-term excitement and a more sober debate about execution risk in {topic_label}.",
-            sentiment="mixed",
-        ),
-        StoryEvent(
-            label="What Matters Now",
-            timestamp=_runtime_date_label(now),
-            detail="The next phase is less about the announcement itself and more about confirming whether follow-through matches the narrative.",
-            sentiment="watch",
-        ),
-    ]
-
-    signals = [
-        SignalMetric(
-            label="Narrative Heat",
-            value="High",
-            change="+18%",
-            implication="Attention is elevated, so the next verified data point will move sentiment more than another opinion-heavy headline.",
-        ),
-        SignalMetric(
-            label="Execution Risk",
-            value="Medium",
-            change="+6%",
-            implication="Teams that can operationalize faster than peers will convert this story into advantage; the rest will mostly produce noise.",
-        ),
-        SignalMetric(
-            label="Strategic Optionality",
-            value="Expanding",
-            change="+11%",
-            implication=f"{topic_label} is opening adjacent plays in partnerships, pricing, or product positioning.",
-        ),
-    ]
-
-    coverage_clusters = [
-        CoverageCluster(
-            title="Market Lens",
-            angle="How investors are interpreting the move",
-            why_it_matters="This cluster tells you whether the story is being priced as structural change or temporary excitement.",
-        ),
-        CoverageCluster(
-            title="Operator Lens",
-            angle="What companies now have to do differently",
-            why_it_matters="Execution details surface before headline narratives catch up, which is where usable advantage usually sits.",
-        ),
-        CoverageCluster(
-            title="Policy Lens",
-            angle="What regulators, incentives, or compliance pressure could do next",
-            why_it_matters="Policy timing often determines whether a business story compounds or stalls.",
-        ),
-    ]
-
-    watch_next = [
-        f"Management commentary that clarifies whether {topic_label} is tactical or structural.",
-        "A second data point confirming if demand, pricing, or margins are actually moving.",
-        "Which adjacent sector or competitor reacts first, because spillover usually arrives there before consensus notices.",
-    ]
-
-    follow_up_questions = [
-        f"What is the bull case versus bear case for {topic_label} over the next 30 days?",
-        f"Show me the contrarian angle on {topic_label}.",
-        f"Translate {topic_label} into a beginner-friendly explainer.",
-        f"Build a founder playbook from this story on {topic_label}.",
-    ]
-
-    video_scenes = [
-        VideoScene(
-            scene="Cold Open",
-            visual=f"Bold kinetic headline animation for {topic_label} with market pulse overlays.",
-            narration=f"Here is the one-minute business breakdown of why {topic_label} matters right now.",
-        ),
-        VideoScene(
-            scene="Context Frame",
-            visual="Animated cards stacking related coverage into one synthesized briefing.",
-            narration="Instead of eight disconnected articles, this view compresses the story into the forces actually changing decisions.",
-        ),
-        VideoScene(
-            scene="Impact Map",
-            visual="Node graph connecting companies, sectors, regulators, and investor sentiment.",
-            narration=f"For a {persona_profile['label'].lower()}, the real impact shows up through {persona_profile['angle']}.",
-        ),
-        VideoScene(
-            scene="Watchlist",
-            visual="Three-item countdown card with contrarian callout and next-watch indicator.",
-            narration="The next move to watch is not another headline, but the first verified sign that execution is catching up to the story.",
-        ),
-    ]
-
-    return NewsExperience(
-        persona=persona_key,
-        persona_label=persona_profile["label"],
-        briefing_mode=mode_key,
-        briefing_mode_label=MODE_LABELS[mode_key],
-        headline=f"{topic_label}: an AI-native briefing instead of another static article",
-        dek=f"A synthesized {MODE_LABELS[mode_key]} view that reorganizes {topic_label} around decisions, consequences, and follow-up questions.",
-        user_angle=f"This version is tuned for a {persona_profile['label'].lower()}, with emphasis on {persona_profile['angle']}.",
-        contrarian_view=f"The market may be over-focusing on the headline itself while underpricing how {topic_label} reshapes incentives and follow-through.",
-        watch_next=watch_next,
-        follow_up_questions=follow_up_questions,
-        sections=sections,
-        timeline=timeline,
-        signals=signals,
-        translations=_build_translations(topic_label, preferred_languages),
-        video_scenes=video_scenes,
-        coverage_clusters=coverage_clusters,
-    )
+def _build_vernacular(pack: dict, topic: str, persona_key: str, preferred_languages: list[str]) -> list[VernacularCard]:
+    languages = preferred_languages or ["hindi", "tamil", "telugu", "bengali"]
+    persona_label = PERSONA_PROFILES[persona_key]["label"]
+    cards: list[VernacularCard] = []
+    for language_key in languages[:4]:
+        label, local_stub = LANGUAGE_CONTEXT.get(language_key.lower(), (language_key.title(), "Local business context matters here too."))
+        explainer = f"{topic} ko scattered updates ki jagah ek linked business story ki tarah dekhna chahiye." if label == "Hindi" else f"{topic} should be understood as one connected business story rather than scattered updates."
+        cards.append(VernacularCard(language=label, headline=f"{label}: {pack['headline']}", explainer=explainer, local_context=f"{pack['local_context']} {local_stub}", takeaway=f"For a {persona_label.lower()}, the takeaway is to track execution, sentiment, and second-order impact together."))
+    return cards
 
 
-def _build_fallback_markdown(experience: NewsExperience, now: datetime) -> str:
-    section_lines = "\n".join(
-        f"- **{section.title}**: {section.summary} {section.insight}" for section in experience.sections
-    )
-    watch_lines = "\n".join(f"- {item}" for item in experience.watch_next)
-    question_lines = "\n".join(f"- {item}" for item in experience.follow_up_questions)
-    return (
-        f"### {experience.headline}\n\n"
-        f"**Date:** {_runtime_date_label(now)}\n\n"
-        f"{experience.dek}\n\n"
-        f"**For You:** {experience.user_angle}\n\n"
-        f"**Contrarian View:** {experience.contrarian_view}\n\n"
-        "### Briefing Sections\n"
-        f"{section_lines}\n\n"
-        "### What To Watch Next\n"
-        f"{watch_lines}\n\n"
-        "### Suggested Follow-Ups\n"
-        f"{question_lines}"
-    )
-
-
+def _build_markdown(hero: HeroSection, navigator: NavigatorSection, story_arc: StoryArc, follow_up_questions: list[str]) -> str:
+    effects = "\n".join(f"- {item}" for item in navigator.second_order_effects)
+    watch_items = "\n".join(f"- {item}" for item in navigator.what_to_watch)
+    risks = "\n".join(f"- **{item.risk}** ({item.severity.title()}): {item.signal}" for item in navigator.risk_matrix)
+    predictions = "\n".join(f"- **{item.label}** ({item.probability}): {item.rationale}" for item in story_arc.predictions)
+    timeline = "\n".join(f"- **{item.timestamp} - {item.label}**: {item.detail}" for item in story_arc.timeline)
+    follow_ups = "\n".join(f"- {item}" for item in follow_up_questions)
+    return f"### {hero.headline}\n\n{hero.dek}\n\n**Why it matters:** {hero.why_it_matters}\n\n**Why for you:** {hero.why_for_you}\n\n### What Changed\n{navigator.what_changed}\n\n### Second-Order Effects\n{effects}\n\n### Contrarian Perspective\n{navigator.contrarian_perspective}\n\n### Risk Matrix\n{risks}\n\n### What To Watch\n{watch_items}\n\n### Story Arc\n{timeline}\n\n### Predictions\n{predictions}\n\n### Follow-Up Questions\n{follow_ups}"
 class NewsletterService:
     async def generate_newsletter(
         self,
@@ -371,164 +233,84 @@ class NewsletterService:
         api_keys: dict | None = None,
         session_id: str | None = None,
         persona: str = "investor",
-        briefing_mode: str = "navigator",
+        briefing_mode: str = "newsroom",
         preferred_languages: list[str] | None = None,
         context_notes: str | None = None,
     ) -> NewsResponse:
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            None,
-            self._run_crew,
-            topic,
-            context,
-            api_keys or {},
-            user_id,
-            session_id,
-            persona,
-            briefing_mode,
-            preferred_languages or [],
-            context_notes or "",
-        )
-
-    def _run_crew(
-        self,
-        topic: str,
-        context: str,
-        api_keys: dict,
-        user_id: int,
-        session_id: str | None,
-        persona: str,
-        briefing_mode: str,
-        preferred_languages: list[str],
-        context_notes: str,
-    ) -> NewsResponse:
         now = _runtime_now()
-        experience = _build_experience(
-            topic=topic,
-            persona=persona,
-            briefing_mode=briefing_mode,
-            preferred_languages=preferred_languages,
-            context_notes=context_notes,
-            now=now,
-        )
-
-        clipboard_query = is_clipboard_history_query(topic)
-        time_sensitive = _is_time_sensitive_query(topic)
-        current_events_query = _is_current_events_query(topic)
-        date_only_query = _needs_current_date(topic) and not current_events_query and not clipboard_query
-
-        tools = [] if clipboard_query else build_search_tools(api_keys=api_keys)
-        memory_context = get_memory_context(user_id=user_id, topic=topic, session_id=session_id)
-        clipboard_context = get_recent_clipboard_context(topic=topic, session_id=session_id)
-        safe_memory = sanitize_memory_context(memory_context) if memory_context else ""
-        combined_context = context.strip()
-        clipboard_missing = (
-            "No recent clipboard entries were captured." in clipboard_context
-            or "No recent clipboard entries matched:" in clipboard_context
-        )
-
-        if clipboard_query and clipboard_missing:
-            return NewsResponse(
-                topic=topic,
-                content=(
-                    "### Clipboard History\n\n"
-                    "No relevant clipboard history was found for this request. "
-                    "The app did not find a recent clipboard entry matching your query."
-                ),
-                bill={"deducted": 1, "remaining": 99},
-                experience=experience,
-            )
-
-        if clipboard_context:
-            combined_context = f"{combined_context}\n\n{clipboard_context}".strip()
-        if safe_memory:
-            combined_context = f"{combined_context}\n\nMemory Context:\n{safe_memory}".strip()
+        persona_key = _normalized_persona(persona)
+        mode_key = _normalized_mode(briefing_mode)
+        profile = PERSONA_PROFILES[persona_key]
+        pack = _match_story_pack(topic)
+        extension_status = get_extension_signal_status(user_id)
+        topic_tags = extension_status.topic_tags
+        context_hint = ""
         if context_notes:
-            combined_context = f"{combined_context}\n\nUser Context Notes:\n{context_notes}".strip()
-        if clipboard_query:
-            combined_context = (
-                f"{combined_context}\n\n"
-                "Instruction: This is a clipboard-history question. Answer from Clipboard History Context first. "
-                "Do not use external research for this request."
-            ).strip()
+            context_hint = f" User context note: {context_notes}."
+        elif context and "No specific preferences found" not in context:
+            context_hint = f" Existing memory signal: {context[:140]}."
 
-        if date_only_query:
-            return NewsResponse(
-                topic=topic,
-                content=_format_date_only_response(now),
-                bill={"deducted": 1, "remaining": 99},
-                experience=experience,
-            )
-
-        if time_sensitive:
-            combined_context = f"{combined_context}\n\n{_runtime_datetime_context(now)}".strip()
-
-        if current_events_query:
-            return NewsResponse(
-                topic=topic,
-                content=self._build_current_events_brief(topic=topic, now=now, tools=tools),
-                bill={"deducted": 1, "remaining": 99},
-                experience=experience,
-            )
-
-        try:
-            llm = build_llm(api_keys=api_keys)
-            crew_topic = (
-                f"{topic} for a {experience.persona_label.lower()} using a {experience.briefing_mode_label} framing. "
-                "Prioritize business consequences, explainers, contrarian interpretation, and what to watch next."
-            )
-            crew = build_newsletter_crew(
-                topic=crew_topic,
-                context=combined_context,
-                llm=llm,
-                tools=tools,
-                time_sensitive=time_sensitive,
-                runtime_date_label=_runtime_date_label(now) if time_sensitive else None,
-            )
-            content = str(crew.kickoff())
-        except Exception:
-            content = _build_fallback_markdown(experience, now)
-
-        return NewsResponse(
-            topic=topic,
-            content=content,
-            bill={"deducted": 1, "remaining": 99},
-            experience=experience,
+        hero = HeroSection(
+            headline=pack["headline"],
+            dek=pack["dek"],
+            why_it_matters=f"This story now spans policy, operators, market reaction, and second-order consequences instead of living as isolated articles.{_recent_interest_phrase(topic_tags)}",
+            why_for_you=f"For a {profile['label'].lower()}, this is about {profile['why']}.{context_hint}",
+            experience_hint=f"{MODE_LABELS[mode_key]} turns one business topic into a personalized feed, explorable briefing, story arc, video rundown, and vernacular explainer set.",
         )
-
-    def _build_current_events_brief(self, *, topic: str, now: datetime, tools: list) -> str:
-        date_label = _runtime_date_label(now)
-        if not tools:
-            return (
-                "### Global News Update\n\n"
-                f"**Date:** {date_label}\n\n"
-                "Current-date web search is unavailable, so Lumeward cannot verify today's world events right now."
-            )
-
-        query = f"world news {date_label}"
-        result = tools[0].run(query)
-        if _search_unavailable(result):
-            return (
-                "### Global News Update\n\n"
-                f"**Date:** {date_label}\n\n"
-                "Lumeward could not verify today's world events from web search right now."
-            )
-
-        lines = _clean_search_lines(result)
-        if not lines:
-            return (
-                "### Global News Update\n\n"
-                f"**Date:** {date_label}\n\n"
-                "Lumeward did not receive enough current-event search results to summarize today reliably."
-            )
-
-        bullet_text = "\n".join(f"- {line}" for line in lines)
-        return (
-            "### Global News Update\n\n"
-            f"**Date:** {date_label}\n\n"
-            "Based on current web-search results:\n"
-            f"{bullet_text}"
+        navigator = NavigatorSection(
+            overview=pack["dek"],
+            what_changed=pack["what_changed"],
+            second_order_effects=pack["second_order_effects"],
+            contrarian_perspective=pack["contrarian"],
+            risk_matrix=[NavigatorRisk(risk=risk, severity=severity, signal=signal) for risk, severity, signal in pack["risks"]],
+            what_to_watch=pack["watch"],
         )
+        story_arc = StoryArc(
+            narrative_shift=f"The narrative around {topic} has shifted from static coverage into a live operating picture shaped by execution, sentiment, and spillover effects.",
+            timeline=[StoryEvent(label=label, timestamp=timestamp, detail=detail, sentiment=sentiment) for label, timestamp, detail, sentiment in pack["timeline"]],
+            key_players=[KeyPlayer(name=name, role=role, stake=stake) for name, role, stake in pack["players"]],
+            sentiment_points=[SentimentPoint(label=label, score=score, summary=summary) for label, score, summary in pack["sentiment"]],
+            predictions=[Prediction(label=label, probability=probability, rationale=rationale) for label, probability, rationale in pack["predictions"]],
+        )
+        video_studio = VideoStudio(
+            duration_seconds=84,
+            playback_label="84-second AI News Studio rundown",
+            scenes=[
+                VideoScene(scene="Cold Open", start_second=0, end_second=15, visual=f"Kinetic headline wall for {topic}", narration=pack["video_hook"], overlay_text="One story. Five AI-native ways to understand it.", chart_cue="pulse-line opener"),
+                VideoScene(scene="Why It Matters", start_second=15, end_second=34, visual="Split-screen of market reaction, operators, and policy cues", narration=hero.why_it_matters, overlay_text="Why this matters now", chart_cue="sector heatmap"),
+                VideoScene(scene="For You", start_second=34, end_second=51, visual=f"Persona lens card for {profile['label']}", narration=hero.why_for_you, overlay_text=f"Built for {profile['label']}", chart_cue="persona overlay"),
+                VideoScene(scene="Story Arc", start_second=51, end_second=69, visual="Timeline nodes with sentiment pulses and key players", narration=story_arc.narrative_shift, overlay_text="Narrative shift and what changed", chart_cue="timeline with sentiment markers"),
+                VideoScene(scene="Watch Next", start_second=69, end_second=84, visual="Three-item watchlist with prediction confidence bars", narration="Do not stop at the headline. Watch the next execution signal, the first spillover winner, and the first sign that consensus is wrong.", overlay_text="What to watch next", chart_cue="prediction confidence bars"),
+            ],
+        )
+        follow_up_questions = [
+            profile["follow_up"],
+            f"What is the contrarian trade or decision angle on {topic}?",
+            f"Show me the key risks and early warning signals for {topic}.",
+            f"Translate {topic} into a vernacular explainer for a local audience.",
+        ]
+        raw_briefing_markdown = _build_markdown(hero, navigator, story_arc, follow_up_questions)
+        experience = NewsExperience(
+            persona=persona_key,
+            persona_label=profile["label"],
+            briefing_mode=mode_key,
+            briefing_mode_label=MODE_LABELS[mode_key],
+            hero=hero,
+            personalized_feed=_build_feed(pack, persona_key, topic, topic_tags),
+            navigator=navigator,
+            story_arc=story_arc,
+            video_studio=video_studio,
+            vernacular=_build_vernacular(pack, topic, persona_key, preferred_languages or []),
+            signals=[
+                SignalMetric(label="Narrative Heat", value="High", change="+17%", implication="Attention is elevated, so the next verified signal will matter more than another opinion-heavy article."),
+                SignalMetric(label="Execution Risk", value="Medium", change="+8%", implication="The story will reward concrete follow-through and punish vague narrative fast."),
+                SignalMetric(label="Personalization Lift", value="Active" if extension_status.connected else "Seeded", change=f"{extension_status.event_count} signals" if extension_status.connected else "No extension data yet", implication="Browsing metadata now influences which angles rise to the top of your newsroom." if extension_status.connected else "The experience still works fully from seeded business story packs."),
+            ],
+            follow_up_questions=follow_up_questions,
+            raw_briefing_markdown=raw_briefing_markdown,
+            extension_status=extension_status,
+        )
+        return NewsResponse(topic=topic, content=raw_briefing_markdown, bill={"deducted": 0, "remaining": "Unlimited"}, experience=experience)
 
 
 newsletter_service = NewsletterService()

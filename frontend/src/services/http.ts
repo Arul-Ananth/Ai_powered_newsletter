@@ -19,15 +19,14 @@ interface ApiRequestOptions {
     method?: string;
     body?: unknown;
     headers?: HeadersInit;
-    includeAuth?: boolean;
 }
 
 export async function apiRequest<T>(
     path: string,
-    { method = 'GET', body, headers, includeAuth = true }: ApiRequestOptions = {},
+    { method = 'GET', body, headers }: ApiRequestOptions = {},
 ): Promise<T> {
     const requestHeaders = new Headers(headers || {});
-    const token = includeAuth ? getSessionToken() : null;
+    const token = getSessionToken();
 
     if (body !== undefined && !requestHeaders.has('Content-Type')) {
         requestHeaders.set('Content-Type', 'application/json');
@@ -42,6 +41,7 @@ export async function apiRequest<T>(
             method,
             headers: requestHeaders,
             body: body !== undefined ? JSON.stringify(body) : undefined,
+            credentials: 'include',
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown network error';

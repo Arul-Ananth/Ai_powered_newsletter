@@ -31,6 +31,7 @@ backend/.venv/
 backend/venv/
 backend/venv_win/
 .venv/
+.venv312/
 venv_win/
 venv/
 venv_linux/
@@ -114,6 +115,7 @@ tauri-error.log
 # Logs (generic)
 # ===========================
 *.log
+*.err
 logs/
 
 # ===========================

@@ -27,12 +27,16 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     SERVER_HOST: str = "127.0.0.1"
     SERVER_PORT: int = 8000
-    CORS_ALLOWED_ORIGINS: str = "http://localhost:5173"
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     TRUSTED_LAN_MODE: bool = True
     AUTH_MODE: AuthMode | None = None
     TRUSTED_LAN_USER_EMAIL: str = "local@lan"
     TRUSTED_LAN_USER_NAME: str = "Trusted LAN User"
     AUTH_SESSION_EXPIRE_MINUTES: int = 720
+    AUTH_SESSION_REMEMBER_DAYS: int = 30
+    AUTH_COOKIE_NAME: str = "lumeward_session"
+    AUTH_COOKIE_SAMESITE: str = "lax"
+    AUTH_COOKIE_DOMAIN: str = ""
 
     # AI / External Services
     LLM_PROVIDER: str | None = None
