@@ -45,14 +45,38 @@ MODE_LABELS = {
     "newsroom": "My ET",
     "navigator": "News Navigator",
     "video": "AI News Video Studio",
-    "story_arc": "Story Arc Tracker",
-    "vernacular": "Vernacular Business News Engine",
+    "story_arc": "Story Arc Timeline",
+    "vernacular": "Native Language Briefs",
 }
 LANGUAGE_CONTEXT = {
-    "hindi": ("Hindi", "Bazaar headline se zyada follow-through ko price karta hai."),
-    "tamil": ("Tamil", "Headlines vida execution impact dhaan market-ai nadathum."),
-    "telugu": ("Telugu", "Headline kanna follow-through ye market ki mukhyam."),
-    "bengali": ("Bengali", "Headline-er cheye execution follow-through beshi guruttopurno."),
+    "hindi": {
+        "label": "हिंदी",
+        "headline_prefix": "हिंदी",
+        "explainer_template": "{topic} को अलग-अलग अपडेट की तरह नहीं, बल्कि एक जुड़ी हुई बिजनेस स्टोरी की तरह समझना चाहिए।",
+        "local_context_template": "{local_context} बाज़ार अक्सर सिर्फ हेडलाइन नहीं, execution और follow-through को भी price करता है।",
+        "takeaway_template": "{persona} के लिए takeaway यह है कि execution, sentiment और second-order impact को साथ में track करना चाहिए।",
+    },
+    "tamil": {
+        "label": "தமிழ்",
+        "headline_prefix": "தமிழ்",
+        "explainer_template": "{topic} என்பதை சிதறிய updates ஆக இல்லாமல், ஒன்றோடொன்று இணைந்த business story ஆக பார்க்க வேண்டும்.",
+        "local_context_template": "{local_context} சந்தை headline மட்டும் அல்ல, execution மற்றும் follow-through-யும் கவனிக்கும்.",
+        "takeaway_template": "{persona}க்கு முக்கிய takeaway என்னவென்றால் execution, sentiment, மற்றும் second-order impact-ஐ சேர்த்து track செய்ய வேண்டும்.",
+    },
+    "telugu": {
+        "label": "తెలుగు",
+        "headline_prefix": "తెలుగు",
+        "explainer_template": "{topic} ను విడివిడిగా వచ్చిన updates గా కాకుండా, ఒక connected business story గా చూడాలి.",
+        "local_context_template": "{local_context} మార్కెట్ headline మాత్రమే కాదు, execution మరియు follow-through ను కూడా గమనిస్తుంది.",
+        "takeaway_template": "{persona} కోసం takeaway ఏమిటంటే execution, sentiment, మరియు second-order impact ను కలిసి track చేయాలి.",
+    },
+    "bengali": {
+        "label": "বাংলা",
+        "headline_prefix": "বাংলা",
+        "explainer_template": "{topic}কে আলাদা আলাদা আপডেট হিসেবে নয়, একটি সংযুক্ত business story হিসেবে দেখা উচিত।",
+        "local_context_template": "{local_context} বাজার শুধু headline নয়, execution আর follow-through-ও গুরুত্ব দেয়।",
+        "takeaway_template": "{persona}র জন্য takeaway হলো execution, sentiment, আর second-order impact একসাথে track করা উচিত।",
+    },
 }
 STORY_PACKS = [
     {
@@ -210,9 +234,28 @@ def _build_vernacular(pack: dict, topic: str, persona_key: str, preferred_langua
     persona_label = PERSONA_PROFILES[persona_key]["label"]
     cards: list[VernacularCard] = []
     for language_key in languages[:4]:
-        label, local_stub = LANGUAGE_CONTEXT.get(language_key.lower(), (language_key.title(), "Local business context matters here too."))
-        explainer = f"{topic} ko scattered updates ki jagah ek linked business story ki tarah dekhna chahiye." if label == "Hindi" else f"{topic} should be understood as one connected business story rather than scattered updates."
-        cards.append(VernacularCard(language=label, headline=f"{label}: {pack['headline']}", explainer=explainer, local_context=f"{pack['local_context']} {local_stub}", takeaway=f"For a {persona_label.lower()}, the takeaway is to track execution, sentiment, and second-order impact together."))
+        language = LANGUAGE_CONTEXT.get(language_key.lower())
+        if language is None:
+            label = language_key.title()
+            cards.append(
+                VernacularCard(
+                    language=label,
+                    headline=f"{label}: {pack['headline']}",
+                    explainer=f"{topic} should be understood as one connected business story rather than scattered updates.",
+                    local_context=f"{pack['local_context']} Local business context matters here too.",
+                    takeaway=f"For a {persona_label.lower()}, the takeaway is to track execution, sentiment, and second-order impact together.",
+                )
+            )
+            continue
+        cards.append(
+            VernacularCard(
+                language=language["label"],
+                headline=f"{language['headline_prefix']}: {pack['headline']}",
+                explainer=language["explainer_template"].format(topic=topic),
+                local_context=language["local_context_template"].format(local_context=pack["local_context"]),
+                takeaway=language["takeaway_template"].format(persona=persona_label),
+            )
+        )
     return cards
 
 
@@ -279,7 +322,7 @@ class NewsletterService:
                 VideoScene(scene="Cold Open", start_second=0, end_second=15, visual=f"Kinetic headline wall for {topic}", narration=pack["video_hook"], overlay_text="One story. Five AI-native ways to understand it.", chart_cue="pulse-line opener"),
                 VideoScene(scene="Why It Matters", start_second=15, end_second=34, visual="Split-screen of market reaction, operators, and policy cues", narration=hero.why_it_matters, overlay_text="Why this matters now", chart_cue="sector heatmap"),
                 VideoScene(scene="For You", start_second=34, end_second=51, visual=f"Persona lens card for {profile['label']}", narration=hero.why_for_you, overlay_text=f"Built for {profile['label']}", chart_cue="persona overlay"),
-                VideoScene(scene="Story Arc", start_second=51, end_second=69, visual="Timeline nodes with sentiment pulses and key players", narration=story_arc.narrative_shift, overlay_text="Narrative shift and what changed", chart_cue="timeline with sentiment markers"),
+                VideoScene(scene="Story Timeline", start_second=51, end_second=69, visual="Timeline nodes with sentiment pulses and key players", narration=story_arc.narrative_shift, overlay_text="Narrative shift and what changed", chart_cue="timeline with sentiment markers"),
                 VideoScene(scene="Watch Next", start_second=69, end_second=84, visual="Three-item watchlist with prediction confidence bars", narration="Do not stop at the headline. Watch the next execution signal, the first spillover winner, and the first sign that consensus is wrong.", overlay_text="What to watch next", chart_cue="prediction confidence bars"),
             ],
         )
@@ -287,7 +330,7 @@ class NewsletterService:
             profile["follow_up"],
             f"What is the contrarian trade or decision angle on {topic}?",
             f"Show me the key risks and early warning signals for {topic}.",
-            f"Translate {topic} into a vernacular explainer for a local audience.",
+            f"Translate {topic} into a native-language explainer for a local audience.",
         ]
         raw_briefing_markdown = _build_markdown(hero, navigator, story_arc, follow_up_questions)
         experience = NewsExperience(
@@ -302,9 +345,9 @@ class NewsletterService:
             video_studio=video_studio,
             vernacular=_build_vernacular(pack, topic, persona_key, preferred_languages or []),
             signals=[
-                SignalMetric(label="Narrative Heat", value="High", change="+17%", implication="Attention is elevated, so the next verified signal will matter more than another opinion-heavy article."),
-                SignalMetric(label="Execution Risk", value="Medium", change="+8%", implication="The story will reward concrete follow-through and punish vague narrative fast."),
-                SignalMetric(label="Personalization Lift", value="Active" if extension_status.connected else "Seeded", change=f"{extension_status.event_count} signals" if extension_status.connected else "No extension data yet", implication="Browsing metadata now influences which angles rise to the top of your newsroom." if extension_status.connected else "The experience still works fully from seeded business story packs."),
+                SignalMetric(label="Narrative Heat", value="High", change="+17%", implication="This is the current attention level around the story, so the next verified update can move the narrative quickly."),
+                SignalMetric(label="Execution Risk", value="Medium", change="+8%", implication="This estimates whether the real-world follow-through can lag the headline momentum."),
+                SignalMetric(label="Personalization Lift", value="Active" if extension_status.connected else "Seeded", change=f"{extension_status.event_count} signals" if extension_status.connected else "No extension data yet", implication="This shows whether browser metadata is shaping which angles rise to the top of your briefing." if extension_status.connected else "This run is using the built-in story packs because no extension signals are connected yet."),
             ],
             follow_up_questions=follow_up_questions,
             raw_briefing_markdown=raw_briefing_markdown,

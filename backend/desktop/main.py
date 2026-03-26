@@ -63,8 +63,8 @@ def main() -> None:
     configure_logging(settings.APP_MODE.value)
 
     app = QApplication(sys.argv)
-    app.setOrganizationName("Lumeward")
-    app.setApplicationName("Lumeward")
+    app.setOrganizationName("SignalDesk")
+    app.setApplicationName("SignalDesk")
     apply_app_theme(app, get_theme_mode())
     install_system_theme_listener(app)
 

@@ -22,7 +22,7 @@ async def lifespan(_: FastAPI):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Lumeward Server", lifespan=lifespan)
+    app = FastAPI(title="SignalDesk Server", lifespan=lifespan)
 
     @app.middleware("http")
     async def attach_security_headers(request, call_next):

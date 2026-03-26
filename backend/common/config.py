@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     ENGINE_MODEL_NAME: str = ""
     ENGINE_TIMEOUT_SECONDS: int = 30
     ENGINE_MAX_RETRIES: int = 2
+    BILLING_ENABLED: bool = False
 
     # Data Storage
     DATA_DIR: Path = DEFAULT_DATA_DIR

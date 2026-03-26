@@ -54,7 +54,7 @@ class MainWindow(QMainWindow):
         self._context_fragments: list[str] = []
         self._has_result = False
 
-        self.setWindowTitle("Lumeward")
+        self.setWindowTitle("SignalDesk")
         self.resize(980, 780)
         self.setAcceptDrops(True)
         self.statusBar()

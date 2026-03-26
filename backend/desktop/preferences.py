@@ -4,8 +4,8 @@ from PySide6.QtCore import QSettings
 
 from backend.common.config import settings
 
-_ORG_NAME = "Lumeward"
-_APP_NAME = "Lumeward"
+_ORG_NAME = "SignalDesk"
+_APP_NAME = "SignalDesk"
 
 _KEY_THEME_MODE = "ui/theme_mode"
 _KEY_DATA_COLLECTION_ENABLED = "telemetry/data_collection_enabled"

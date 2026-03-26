@@ -4,7 +4,7 @@ from typing import Optional
 import keyring
 from keyring.errors import PasswordDeleteError
 
-SERVICE_NAME = "Lumeward"
+SERVICE_NAME = "SignalDesk"
 
 logger = logging.getLogger(__name__)
 

@@ -12,7 +12,7 @@ from backend.common.services.llm.provider_factory import check_remote_engine_rea
 
 
 def build_cli_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Start Lumeward in server or desktop mode.")
+    parser = argparse.ArgumentParser(description="Start SignalDesk in server or desktop mode.")
     parser.add_argument("--mode", choices=("desktop", "server"))
     parser.add_argument("--auth-mode", choices=("trusted_lan", "interactive"))
     parser.add_argument("--host")
