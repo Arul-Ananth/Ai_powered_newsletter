@@ -7,9 +7,10 @@ from backend.common.models.sql import UsageLog, UserWallet
 
 def _billing_disabled() -> bool:
     return (
-        not settings.BILLING_ENABLED
-        or settings.APP_MODE == AppMode.DESKTOP
+        settings.APP_MODE == AppMode.DESKTOP
         or settings.auth_mode() == AuthMode.TRUSTED_LAN
+        or not settings.BILLING_ENABLED
+        or (settings.DEV_LOCAL_MODE and settings.is_local_server())
     )
 
 

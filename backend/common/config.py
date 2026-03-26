@@ -51,7 +51,8 @@ class Settings(BaseSettings):
     ENGINE_MODEL_NAME: str = ""
     ENGINE_TIMEOUT_SECONDS: int = 30
     ENGINE_MAX_RETRIES: int = 2
-    BILLING_ENABLED: bool = False
+    BILLING_ENABLED: bool = True
+    DEV_LOCAL_MODE: bool = False
 
     # Data Storage
     DATA_DIR: Path = DEFAULT_DATA_DIR
@@ -94,6 +95,9 @@ class Settings(BaseSettings):
 
     def engine_base_url(self) -> str:
         return self.ENGINE_BASE_URL.strip().rstrip("/")
+
+    def is_local_server(self) -> bool:
+        return self.SERVER_HOST.strip().lower() in {"127.0.0.1", "localhost"}
 
     def apply_runtime_overrides(
         self,
